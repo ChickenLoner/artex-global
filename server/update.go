@@ -315,7 +315,7 @@ func (s *Server) updateApply(w http.ResponseWriter, r *http.Request) {
 			log.Printf("[update] update failed: %v", err)
 			return
 		}
-		log.Printf("[update] %s → %s staged, exiting soon to complete the swap", current, rel.TagName)
+		log.Printf("[update] %s -> %s staged, exiting to complete the swap", current, rel.TagName)
 		// Leave a little time to push the last progress item to the frontend before triggering the exit.
 		time.Sleep(1500 * time.Millisecond)
 		requestRestart()
@@ -334,7 +334,7 @@ func (s *Server) updateRollback(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	log.Printf("[update] manually rolled back to the previous version, exiting soon to complete the switch")
+	log.Printf("[update] manually rolled back to the previous version, exiting to complete the switch")
 	writeJSON(w, 202, map[string]any{"ok": true})
 	go func() {
 		time.Sleep(500 * time.Millisecond)

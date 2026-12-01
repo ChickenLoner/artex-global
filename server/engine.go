@@ -635,10 +635,10 @@ func (h steerHooks) Stop(ctx context.Context, messages []llm.Message) (bool, []s
 	}
 	n := h.nudges.Add(1)
 	if n > int64(h.limit) {
-		log.Printf("[work %s] idle turn (thinking only, no body text or tool calls) reached the continuation limit %d, letting it finish", h.label, h.limit)
+		log.Printf("[work %s] thinking-only turn (no text, no tool call) reached nudge limit %d, letting the run finish", h.label, h.limit)
 		return prevent, blocking, msg
 	}
-	log.Printf("[work %s] idle turn (thinking only, no body text or tool calls), injecting continuation instruction (%d/%d)", h.label, n, h.limit)
+	log.Printf("[work %s] thinking-only turn (no text, no tool call), injecting continue nudge (%d/%d)", h.label, n, h.limit)
 	return false, []string{emptyTurnNudge}, ""
 }
 
@@ -695,7 +695,7 @@ func (e *Engine) emitActivity(t *Task, r db.Activity) db.Activity {
 					storeID, t.ExpID, exists, refs, maxID)
 			}
 		}
-		log.Printf("[activity] task %s error: dropped activity record (drop #%d for this task) worker=%s kind=%s tool=%s tuid=%s reason=%s summary=%q: %v%s",
+		log.Printf("[activity] task %s dropped activity record (#%d for this task) worker=%s kind=%s tool=%s tuid=%s reason=%s summary=%q: %v%s",
 			t.ID, n, r.Worker, r.Kind, r.Tool, r.ToolUseID, dropReason(err), preview(r.Summary, 80), err, diag)
 		e.touch(t.ID)
 		return r
@@ -720,12 +720,12 @@ func (e *Engine) appendActivity(t *Task, r db.Activity) (int64, error) {
 	for attempt := 1; attempt <= 3; attempt++ {
 		if id, err = t.Store.AppendActivity(r); err == nil {
 			if attempt > 1 {
-				log.Printf("[activity] task %s warn: write succeeded on retry #%d (worker=%s kind=%s tool=%s)",
+				log.Printf("[activity] task %s write succeeded on retry %d (worker=%s kind=%s tool=%s)",
 					t.ID, attempt, r.Worker, r.Kind, r.Tool)
 			}
 			return id, nil
 		}
-		log.Printf("[activity] task %s error: write failed (attempt %d/3, worker=%s kind=%s tool=%s expID=%d): %v",
+		log.Printf("[activity] task %s write failed (attempt %d/3, worker=%s kind=%s tool=%s expID=%d): %v",
 			t.ID, attempt, r.Worker, r.Kind, r.Tool, t.Store.ID(), err)
 		time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
 	}
@@ -884,7 +884,7 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 				// frontier drained and no running intent → wrap up. Use the Guarded version for the CAS, to avoid stepping on concurrent
 				// pause/delete/timeout-wrap-up state transitions.
 				if won, err := e.m.SetTaskStatusGuarded(t.ID, "done"); err != nil {
-					log.Printf("[goalless] task %s error settling to done: %v", t.ID, err)
+					log.Printf("[goalless] task %s failed to persist done state: %v", t.ID, err)
 				} else if won {
 					e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
 						Summary: goallessTaskDoneSummary})
@@ -903,7 +903,7 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		if ectx.Err() != nil || e.IsDeleting(t.ID) {
 			return
 		}
-		log.Printf("[planner] task %s planning… (triggered by %s)", t.ID, src)
+		log.Printf("[planner] task %s planning (trigger: %s)", t.ID, src)
 		// round marker: each Plan() is one planner round; emit a boundary so the
 		// UI can separate rounds in the transcript (kind='round').
 		e.emitActivity(t, db.Activity{Worker: "planner", Kind: "round",
@@ -929,7 +929,7 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 			// and is classified as stopped (not blocked).
 			e.cancelExec(t.ID, agent.AbortGoalMet)
 		default:
-			log.Printf("[planner] task %s planning done", t.ID)
+			log.Printf("[planner] task %s planning finished", t.ID)
 		}
 		e.touch(t.ID)
 	}
@@ -1023,7 +1023,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	ectx := e.clockCtx(e.execContextFor(ctx, t.ID), t, false) // cancellable by Pause; carries the task deadline
 	if ectx.Err() != nil || e.IsDeleting(t.ID) {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "open"); err != nil {
-			log.Printf("[worker %s] task %s intent #%d error rolling back after claim: %v", name, t.ID, intent.ID, err)
+			log.Printf("[worker %s] task %s intent #%d failed to revert after claim: %v", name, t.ID, intent.ID, err)
 		}
 		return true
 	}
@@ -1067,7 +1067,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	for attempt := 1; attempt <= maxRetries &&
 		retryableWorkerModelError(reason, err) &&
 		workCtx.Err() == nil && ectx.Err() == nil && !e.IsPaused(t.ID) && !e.isSettling(t.ID); attempt++ {
-		log.Printf("[worker %s] task %s intent #%d warn: ended with model_error, retrying in %v (%d/%d)",
+		log.Printf("[worker %s] task %s intent #%d ended with model_error, retrying in %v (%d/%d)",
 			name, t.ID, intent.ID, retryBackoff, attempt, maxRetries)
 		if sleepCtx(workCtx, retryBackoff) {
 			break // cancelled during backoff (terminate/pause) → hand over to the branch below
@@ -1104,7 +1104,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	if action == "pause" {
 		controlErr = transitionIntentState(t.Store, intent.ID, "running", "paused")
 		if controlErr != nil {
-			log.Printf("[worker %s] task %s intent #%d error persisting paused state: %v", name, t.ID, intent.ID, controlErr)
+			log.Printf("[worker %s] task %s intent #%d failed to persist paused state: %v", name, t.ID, intent.ID, controlErr)
 			return true
 		}
 		log.Printf("[worker %s] task %s intent #%d paused", name, t.ID, intent.ID)
@@ -1117,10 +1117,10 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		// a later cancel can finish cleanup instead of leaving a phantom running row.
 		controlErr = transitionIntentState(t.Store, intent.ID, "running", "paused")
 		if controlErr != nil {
-			log.Printf("[worker %s] task %s intent #%d error persisting cancel fence: %v", name, t.ID, intent.ID, controlErr)
+			log.Printf("[worker %s] task %s intent #%d failed to persist cancel fence: %v", name, t.ID, intent.ID, controlErr)
 			return true
 		}
-		log.Printf("[worker %s] task %s intent #%d halted, waiting for cancellation cleanup", name, t.ID, intent.ID)
+		log.Printf("[worker %s] task %s intent #%d stopped, waiting for cancel cleanup", name, t.ID, intent.ID)
 		e.touch(t.ID)
 		return true
 	}
@@ -1129,7 +1129,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// conversation from its transcript instead of restarting from scratch.
 	if ectx.Err() != nil && taskExecutionPaused(context.Cause(ectx)) {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "open"); err != nil {
-			log.Printf("[worker %s] task %s intent #%d error rolling back after task pause: %v", name, t.ID, intent.ID, err)
+			log.Printf("[worker %s] task %s intent #%d failed to revert on task pause: %v", name, t.ID, intent.ID, err)
 		}
 		return true
 	}
@@ -1137,9 +1137,9 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// do not mislabel as blocked. By now the worker has usually already written its result back in the settlement phase.
 	if ectx.Err() != nil && e.isSettling(t.ID) {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "exhausted"); err != nil {
-			log.Printf("[worker %s] task %s intent #%d error persisting timeout wrap-up state: %v", name, t.ID, intent.ID, err)
+			log.Printf("[worker %s] task %s intent #%d failed to persist timeout settlement state: %v", name, t.ID, intent.ID, err)
 		}
-		log.Printf("[worker %s] task %s intent #%d ended by task-timeout wrap-up (exhausted), wrote back %s", name, t.ID, intent.ID, wrote)
+		log.Printf("[worker %s] task %s intent #%d settled on task timeout (exhausted), wrote back %s", name, t.ID, intent.ID, wrote)
 		e.touch(t.ID)
 		return true
 	}
@@ -1147,16 +1147,16 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// mark it stopped (not blocked), so the completed task's intent states are not polluted.
 	if ectx.Err() != nil && isTerminalStatus(e.m.TaskStatus(t.ID)) {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "stopped"); err != nil {
-			log.Printf("[worker %s] task %s intent #%d error persisting terminal stop: %v", name, t.ID, intent.ID, err)
+			log.Printf("[worker %s] task %s intent #%d failed to persist terminal stop: %v", name, t.ID, intent.ID, err)
 		}
-		log.Printf("[worker %s] task %s intent #%d cancelled because the task is already complete (stopped)", name, t.ID, intent.ID)
+		log.Printf("[worker %s] task %s intent #%d canceled because the task finished (stopped)", name, t.ID, intent.ID)
 		e.touch(t.ID)
 		return true
 	}
 	// killed by the planner: mark stopped (don't write back results, don't auto-reclaim).
 	if killed {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "stopped"); err != nil {
-			log.Printf("[worker %s] task %s intent #%d error persisting planner stop: %v", name, t.ID, intent.ID, err)
+			log.Printf("[worker %s] task %s intent #%d failed to persist planner stop: %v", name, t.ID, intent.ID, err)
 		}
 		log.Printf("[worker %s] task %s intent #%d terminated (stopped)", name, t.ID, intent.ID)
 		e.touch(t.ID)
@@ -1174,16 +1174,16 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		state = "blocked"
 	case reason == harness.ReasonMaxTurns:
 		state = "exhausted"
-		log.Printf("[worker %s] intent %d hit the step limit (exhausted), wrote back %s", name, intent.ID, wrote)
+		log.Printf("[worker %s] intent %d hit the turn limit (exhausted), wrote back %s", name, intent.ID, wrote)
 	case reason == harness.ReasonTimeout:
 		state = "exhausted"
-		log.Printf("[worker %s] intent %d timed out (exhausted), wrote back %s after wrap-up", name, intent.ID, wrote)
+		log.Printf("[worker %s] intent %d timed out (exhausted), wrote back %s after settlement", name, intent.ID, wrote)
 	}
 	if state == "blocked" && isTaskLLMChainExhausted(err) {
 		_ = t.Store.SetIntentBlockedReason(intent.ID, db.IntentBlockedLLMQuota)
 	} else {
 		if stateErr := transitionIntentState(t.Store, intent.ID, "running", state); stateErr != nil {
-			log.Printf("[worker %s] task %s intent #%d error persisting terminal state %s: %v", name, t.ID, intent.ID, state, stateErr)
+			log.Printf("[worker %s] task %s intent #%d failed to persist terminal state %s: %v", name, t.ID, intent.ID, state, stateErr)
 		}
 	}
 	log.Printf("[worker %s] task %s intent #%d finished: %s (wrote back %s)", name, t.ID, intent.ID, state, wrote)

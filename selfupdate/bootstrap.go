@@ -53,7 +53,7 @@ func Bootstrap() (Action, State) {
 	}
 	p, err := ResolvePaths()
 	if err != nil {
-		log.Printf("[update] bootstrap not performed: %v", err)
+		log.Printf("[update] skipping bootstrap: %v", err)
 		return Continue, State{}
 	}
 
@@ -77,14 +77,14 @@ func applyStaged(p Paths) (Action, State) {
 	m, _ := readMarker(p.Marker)
 
 	if err := verifyStaged(p); err != nil {
-		log.Printf("[update] staged new version failed validation and was dropped, continuing with the current version: %v", err)
+		log.Printf("[update] staged version failed verification, discarded; continuing on current version: %v", err)
 		cleanStaged(p)
 		_ = os.Remove(p.Marker)
 		return Continue, State{FailedStage: true, Detail: "새 버전 검증에 실패해 폐기했습니다: " + err.Error()}
 	}
 
 	if err := swap(p); err != nil {
-		log.Printf("[update] binary swap failed, continuing with the current version: %v", err)
+		log.Printf("[update] version swap failed, continuing on current version: %v", err)
 		cleanStaged(p)
 		_ = os.Remove(p.Marker)
 		return Continue, State{FailedStage: true, Detail: "버전 교체에 실패했습니다: " + err.Error()}
@@ -98,7 +98,7 @@ func applyStaged(p Paths) (Action, State) {
 	if err := writeMarker(p.Marker, m); err != nil {
 		log.Printf("[update] failed to write upgrade marker (automatic rollback unavailable): %v", err)
 	}
-	log.Printf("[update] swapped in %s, exiting to restart (exit %d)", orUnknown(m.To), ExitRestart)
+	log.Printf("[update] swapped to %s, exiting to restart (exit %d)", orUnknown(m.To), ExitRestart)
 	return Restart, State{Pending: true}
 }
 
@@ -125,7 +125,7 @@ func confirmOrRollback(p Paths, m marker) (Action, State) {
 	if err := writeMarker(p.Marker, m); err != nil {
 		log.Printf("[update] failed to update upgrade marker: %v", err)
 	}
-	log.Printf("[update] new version starting (attempt %d/%d); the upgrade will be confirmed once it runs stably",
+	log.Printf("[update] starting new version (attempt %d/%d), upgrade is confirmed once it runs stably",
 		m.Attempts, maxAttempts)
 	return Continue, State{Pending: true}
 }
@@ -150,7 +150,7 @@ func settle(p Paths) {
 		log.Printf("[update] failed to clear upgrade marker: %v", err)
 		return
 	}
-	log.Printf("[update] new version is running stably, upgrade complete (previous version kept as %s)", p.Old)
+	log.Printf("[update] new version is stable, upgrade complete (previous version kept as %s)", p.Old)
 }
 
 // SettleDelay is the runtime required to decide that "the new version survived".
@@ -262,7 +262,7 @@ func Rollback() error {
 		return fmt.Errorf("이전 버전 설치 실패: %w", err)
 	}
 	if err := os.Rename(tmp, p.Old); err != nil {
-		log.Printf("[update] failed to tidy backups after rollback (does not affect operation): %v", err)
+		log.Printf("[update] failed to tidy backups after rollback (no runtime impact): %v", err)
 	}
 	_ = os.Remove(p.Marker)
 	return nil

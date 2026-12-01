@@ -278,13 +278,13 @@ func (t *Traffic) initIndex() error {
 	}
 	t.incrementalVacuum = mode == autoVacuumIncremental
 	if !t.incrementalVacuum {
-		log.Printf("[traffic] index store has incremental reclaim turned off (auto_vacuum=%d): deleting traffic will not shrink index.sqlite; run a storage compaction once to convert it", mode)
+		log.Printf("[traffic] index database has no incremental vacuum (auto_vacuum=%d): deleting traffic will not shrink index.sqlite; run storage compaction once to convert it", mode)
 	}
 	if _, err := conn.ExecContext(ctx, indexSchema); err != nil {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, ftsSchema); err != nil {
-		log.Printf("[traffic] full-text index unavailable, body search will be disabled (metadata search is unaffected): %v", err)
+		log.Printf("[traffic] full-text index unavailable, body search disabled (metadata search unaffected): %v", err)
 		return nil
 	}
 	t.fts = true
@@ -414,7 +414,7 @@ func (t *Traffic) maybePassthrough(f *mproxy.Flow, err error) {
 		return
 	}
 	if _, loaded := t.pass.LoadOrStore(host, struct{}{}); !loaded {
-		log.Printf("[traffic] MITM with %s broke down, switching to passthrough (this host will connect directly to the target from now on and will no longer be recorded, but requests proceed as usual): %v", host, err)
+		log.Printf("[traffic] MITM error with %s, switching to passthrough (this host now connects directly and is no longer recorded; requests continue): %v", host, err)
 	}
 }
 
@@ -1360,7 +1360,7 @@ func (t *Traffic) reapStage(stageDir string) {
 	}
 	t.reaping.Go(func() {
 		if err := os.RemoveAll(stageDir); err != nil {
-			log.Printf("[traffic] failed to clean up historical traffic directory %s: %v", stageDir, err)
+			log.Printf("[traffic] failed to clean up old traffic directory %s: %v", stageDir, err)
 		}
 	})
 }
@@ -1735,11 +1735,11 @@ func (t *Traffic) reclaim() {
 				return // shutdown must not wait out the remaining budget
 			}
 			if step+1 >= reclaimMaxSteps {
-				log.Printf("[traffic] index space reclaim incomplete (hit the %d-step limit), will continue on the next deletion", reclaimMaxSteps)
+				log.Printf("[traffic] index space reclaim unfinished (reached the %d step limit), continuing on next delete", reclaimMaxSteps)
 				return
 			}
 			if time.Now().After(deadline) {
-				log.Printf("[traffic] index space reclaim incomplete (used up the %s budget), will continue on the next deletion", reclaimBudget)
+				log.Printf("[traffic] index space reclaim unfinished (used the %s budget), continuing on next delete", reclaimBudget)
 				return
 			}
 		}

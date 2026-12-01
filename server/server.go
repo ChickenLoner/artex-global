@@ -339,7 +339,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		} else {
 			// This branch turns off a core feature (sending vulnerability IM notifications), so a startup log is left. Since this variable is
 			// for integration tests only, if it is on in production it is a clue to suspect a mistake or environment inheritance.
-			log.Printf(logT("[notify] 백그라운드 알림 전송 루프가 %s 로 꺼졌습니다(테스트 전용) — 취약점 IM 알림이 전송되지 않습니다"), notifyBackgroundDisabledEnv)
+			log.Printf("[notify] background notification loop disabled via %s (test only) - vulnerability IM alerts will not be sent", notifyBackgroundDisabledEnv)
 		}
 		// Fill the tool cache for any enabled MCP that has none yet (notably the
 		// seeded browser MCP on first run). Async so it never blocks startup.
@@ -349,18 +349,18 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	// precedence: persisted DB config > env.
 	if cfg, ok := s.loadLLMConfig(); ok {
 		if err := s.applyLLM(cfg); err != nil {
-			log.Printf("[engine] saved LLM config init failed — engine idle: %v", err)
+			log.Printf("[engine] saved LLM config init failed - engine idle: %v", err)
 		} else {
 			log.Printf("[engine] LLM configured from DB: %s / %s", cfg.Provider(), cfg.Model)
 		}
 	} else if cfg, ok := agent.FromEnv(); ok {
 		if err := s.applyLLM(cfg); err != nil {
-			log.Printf("[engine] env provider init failed — engine idle: %v", err)
+			log.Printf("[engine] env provider init failed - engine idle: %v", err)
 		} else {
 			log.Printf("[engine] LLM configured from env: %s / %s", cfg.Provider(), cfg.Model)
 		}
 	} else {
-		log.Printf("[engine] no LLM provider configured — engine idle until set via /api/llm or env")
+		log.Printf("[engine] no LLM provider configured - engine idle until set via /api/llm or env")
 	}
 	s.restoreTaskRuntimes()
 	go s.reconcileConcurrency()
@@ -1389,7 +1389,7 @@ func (s *Server) rerunBlocked(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
-		log.Printf("[task] #%s bulk-reopened %d blocked intents", t.ID, n)
+		log.Printf("[task] #%s reopened %d blocked intents", t.ID, n)
 	}
 	writeJSON(w, 200, map[string]any{"id": t.ID, "reopened": n, "queued": queued})
 }
@@ -1637,7 +1637,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	log.Printf("[task] new task #%s «%s» goal: %s", t.ID, req.Description, req.Goal)
+	log.Printf("[task] created task #%s \"%s\" goal: %s", t.ID, req.Description, req.Goal)
 	// Shared post-creation flow (seed + seed intent + background goal decomposition + engine.Run), reusing the same code as spawn_task.
 	// launchTask is asynchronous internally and does not block the UI — goal decomposition proceeds visibly in the background.
 	s.launchTask(t, req.Description+" "+req.Goal, req.SeedFirstIntent != nil && *req.SeedFirstIntent)
@@ -1777,12 +1777,12 @@ func (s *Server) llmHost() string {
 func (s *Server) seed(t *Task, text string) {
 	scheme, host, port, ok := parseTarget(text)
 	if !ok {
-		log.Printf("[seed] task %s: could not parse a target host/IP from %q; site not created (configure scope manually)", t.ID, text)
+		log.Printf("[seed] task %s: could not parse a target host/IP from %q, not creating a site (configure scope manually)", t.ID, text)
 		return
 	}
 	// P0-1 guard: never treat the configured LLM gateway as a target.
 	if gw := s.llmHost(); gw != "" && host == gw {
-		log.Printf("[seed] task %s: target %q is an LLM gateway, rejected as a penetration target", t.ID, host)
+		log.Printf("[seed] task %s: target %q is an LLM gateway, refusing it as a penetration target", t.ID, host)
 		return
 	}
 
@@ -1832,7 +1832,7 @@ func (s *Server) seedFirstIntent(t *Task) {
 	if origin, _ := t.Store.OriginFactID(); origin > 0 {
 		_ = t.Store.Link(origin, db.RelDerivedFrom, id)
 	}
-	log.Printf("[seed] task %s: seed intent #%d dispatched", t.ID, id)
+	log.Printf("[seed] task %s: dispatched seed intent #%d", t.ID, id)
 }
 
 func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
@@ -2403,7 +2403,7 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !notified && from != *body.Status {
-			log.Printf("[notify] status-change event not registered finding=%d %s→%s (status already updated)", id, from, *body.Status)
+			log.Printf("[notify] status change event not recorded finding=%d %s->%s (status was updated)", id, from, *body.Status)
 		}
 	}
 	if body.Severity != nil {
@@ -3381,7 +3381,7 @@ func (s *Server) getTrafficBlob(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", hash+".bin"))
 	if _, err := io.Copy(w, f); err != nil {
-		log.Printf("[traffic] download of blob %s interrupted: %v", hash, err)
+		log.Printf("[traffic] blob %s download interrupted: %v", hash, err)
 	}
 }
 

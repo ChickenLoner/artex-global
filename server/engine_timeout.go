@@ -108,7 +108,7 @@ func (e *Engine) stampFirstRun(t *Task) {
 	}
 	if dl > 0 {
 		e.deadline.Store(t.ID, dl)
-		log.Printf("[deadline] task %s first run, deadline at %s", t.ID, time.Unix(dl, 0).Format("2006-01-02 15:04:05"))
+		log.Printf("[deadline] task %s first run, deadline %s", t.ID, time.Unix(dl, 0).Format("2006-01-02 15:04:05"))
 	}
 }
 
@@ -185,14 +185,14 @@ func (e *Engine) settleTask(ctx context.Context, t *Task) {
 	if !e.markSettling(t.ID) {
 		return
 	}
-	log.Printf("[deadline] task %s reached its timeout limit, entering the wrap-up sequence", t.ID)
+	log.Printf("[deadline] task %s reached the timeout limit, starting settlement", t.ID)
 
 	// ④ wait for running workers/planner to drain (running runs enter wrap-up on their own via the clamped MaxDuration);
 	// if still not empty after grace → hard-cancel the task's exec ctx (the settling-aware branch classifies correctly).
 	hardStop := time.Now().Add(settleDrainGrace)
 	for e.inflightCount(t.ID) > 0 {
 		if time.Now().After(hardStop) {
-			log.Printf("[deadline] task %s drain timed out (%s), hard-cancelling running runs", t.ID, settleDrainGrace)
+			log.Printf("[deadline] task %s drain timed out (%s), hard-canceling active runs", t.ID, settleDrainGrace)
 			e.cancelExec(t.ID, agent.AbortSettleDrainTimeout)
 			_ = sleepCtx(ctx, 3*time.Second) // give the worker branch a moment to persist/classify
 			break
@@ -218,11 +218,11 @@ func (e *Engine) settleTask(ctx context.Context, t *Task) {
 	won, err := e.m.SetTaskStatusGuarded(t.ID, status)
 	switch {
 	case err != nil:
-		log.Printf("[deadline] task %s setting terminal state failed: %v", t.ID, err)
+		log.Printf("[deadline] task %s failed to persist terminal state: %v", t.ID, err)
 	case won:
-		log.Printf("[deadline] task %s wrap-up complete, terminal state=%s", t.ID, status)
+		log.Printf("[deadline] task %s settlement finished, terminal state=%s", t.ID, status)
 	default:
-		log.Printf("[deadline] task %s was already in a terminal state at wrap-up, keeping the original state", t.ID)
+		log.Printf("[deadline] task %s was already terminal at settlement, keeping its state", t.ID)
 	}
 }
 
@@ -264,9 +264,9 @@ func (e *Engine) runFinalPlannerRound(ctx context.Context, t *Task) (met bool) {
 	met, reason, err := planner.Plan(fctx, tTaskID, e.m.assets, t.Store, t.Goal, t.drainTriggers(), emit)
 	e.EndLLMCall(t.ID)
 	if err != nil {
-		log.Printf("[deadline] task %s final planning errored: %v", t.ID, err)
+		log.Printf("[deadline] task %s final planning error: %v", t.ID, err)
 	} else if met {
-		log.Printf("[deadline] task %s final judgment: goal met: %s", t.ID, reason)
+		log.Printf("[deadline] task %s final planning found goals met: %s", t.ID, reason)
 	}
 	return met
 }

@@ -543,7 +543,7 @@ func (s *Server) refreshBuiltinToolSchemas() {
 		}
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
-	log.Print(logT("[tools] orchestration/platform 도구 스키마를 코드 기본값으로 새로고침(1회성)"))
+	log.Print("[tools] refreshed orchestration/platform tool schemas to code defaults (one-time)")
 }
 
 // unbindGoalMetDefault removes goal_met's default "planner" binding ONCE (guarded by
@@ -587,10 +587,10 @@ func (s *Server) reseedGoalsPrompt() {
 		return
 	}
 	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
-		log.Printf("[prompts] failed to refresh goals prompt to new default: %v", err)
+		log.Printf("[prompts] failed to refresh goals prompt to the new default: %v", err)
 		return
 	}
-	log.Printf("[prompts] goals prompt appended a new default version (added the extract-operation-constraints step, one-time)")
+	log.Printf("[prompts] appended new default goals prompt version (adds the operational-constraint extraction step, one-time)")
 }
 
 // reseedMainAgentPrompt refreshes the mainagent prompt to the [current code default] - the default body gained the guidance "after all goals
@@ -617,10 +617,10 @@ func (s *Server) reseedMainAgentPrompt() {
 		return
 	}
 	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
-		log.Printf("[prompts] failed to refresh mainagent prompt to new default: %v", err)
+		log.Printf("[prompts] failed to refresh mainagent prompt to the new default: %v", err)
 		return
 	}
-	log.Printf("[prompts] mainagent prompt appended a new default version (added asking whether to create a goal after goals are achieved, one-time)")
+	log.Printf("[prompts] appended new default mainagent prompt version (asks about new goals after goals are met, one-time)")
 }
 
 // reseedPlannerPrompt refreshes the planner prompt to the [current code default] - the default body was slimmed down and restructured, "restraint" was downgraded to
@@ -648,10 +648,10 @@ func (s *Server) reseedPlannerPrompt() {
 		return
 	}
 	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
-		log.Printf("[prompts] failed to refresh planner prompt to new default: %v", err)
+		log.Printf("[prompts] failed to refresh planner prompt to the new default: %v", err)
 		return
 	}
-	log.Printf("[prompts] planner prompt appended a new default version (slimmed restructure + restraint downgraded to dedup + depth-first + upper bound on negative re-checks, one-time)")
+	log.Printf("[prompts] appended new default planner prompt version (simplified structure, restrained dedupe downgrade, depth-first, capped negative rechecks, one-time)")
 }
 
 // reseedWorkerPrompt refreshes the worker prompt to the [current code default] - in the default body's record_fact section, the whole sentence "negative conclusions
@@ -678,10 +678,10 @@ func (s *Server) reseedWorkerPrompt() {
 		return
 	}
 	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
-		log.Printf("[prompts] failed to refresh worker prompt to new default: %v", err)
+		log.Printf("[prompts] failed to refresh worker prompt to the new default: %v", err)
 		return
 	}
-	log.Printf("[prompts] worker prompt appended a new default version (context-lookup section narrowed to list_assets/list_findings, removed list_facts/node_detail/asset_neighbors, one-time)")
+	log.Printf("[prompts] appended new default worker prompt version (context lookup narrowed to list_assets/list_findings, removes list_facts/node_detail/asset_neighbors, one-time)")
 }
 
 // reporterToolCallMessage must unconditionally require reading get_finding_traffic once before writing the report.
@@ -724,7 +724,7 @@ func (s *Server) upgradeReporterTriggerMessage() {
 			log.Printf("[reporter] failed to upgrade trigger message: %v", err)
 			return
 		}
-		log.Printf("[reporter] trigger message upgraded to read and pass back evidence_version")
+		log.Printf("[reporter] upgraded trigger message to read and return evidence_version")
 	}
 }
 
@@ -758,7 +758,7 @@ func (s *Server) seedReporterAgent() {
 		return
 	}
 	if err := s.m.pg.SeedPromptIfEmpty(a.ID, agent.ReporterDefaultPrompt); err != nil {
-		log.Printf("[reporter] seed prompt failed: %v", err)
+		log.Printf("[reporter] failed to seed prompt: %v", err)
 	}
 	// Trigger run policy: parallel + none - one report per vulnerability, with multiple findings each writing their own concurrently.
 	// merge must be none: otherwise (default all) a wave of findings would be merged into one run and parallelism would be pointless.
@@ -785,7 +785,7 @@ func (s *Server) seedReporterAgent() {
 	}); err != nil {
 		log.Printf("[reporter] failed to create trigger: %v", err)
 	}
-	log.Printf(logT("[reporter] 「%s」 agent + finding 트리거 사전 구성"), reporterAgentName)
+	log.Print("[reporter] pre-configured the reporter agent + finding trigger")
 }
 
 // seedAutoReportFindingBinding adds "auto" to report_finding's binding ONCE so
@@ -796,7 +796,7 @@ func (s *Server) seedAutoReportFindingBinding() {
 		return
 	}
 	if err := s.m.pg.AddAgentToToolBinding("auto", []string{"report_finding"}); err != nil {
-		log.Printf("[auto] default binding of report_finding failed: %v", err)
+		log.Printf("[auto] failed to apply default report_finding binding: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
@@ -812,7 +812,7 @@ func (s *Server) seedPlannerDefaultBindings() {
 		return
 	}
 	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"report_finding"}); err != nil {
-		log.Printf("[planner] default binding of report_finding failed: %v", err)
+		log.Printf("[planner] failed to apply default report_finding binding: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
@@ -829,7 +829,7 @@ func (s *Server) seedPlannerListAssetsBinding() {
 		return
 	}
 	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"list_assets"}); err != nil {
-		log.Printf("[planner] default binding of list_assets failed: %v", err)
+		log.Printf("[planner] failed to apply default list_assets binding: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
@@ -847,7 +847,7 @@ func (s *Server) seedCompanyScopeRebind() {
 		return
 	}
 	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"add_company_scope"}); err != nil {
-		log.Printf("[planner] default binding of add_company_scope failed: %v", err)
+		log.Printf("[planner] failed to apply default add_company_scope binding: %v", err)
 		return
 	}
 	if err := s.m.pg.RemoveAgentFromTool("worker", "add_company_scope"); err != nil {
@@ -922,7 +922,7 @@ func (s *Server) seedAutoDefaultBindings() {
 	// Asset tools: Auto, when operating the platform, often needs to view/register assets and manage company scope.
 	keys = append(keys, "insert_assets", "add_company_scope", "list_assets")
 	if err := s.m.pg.AddAgentToToolBinding("auto", keys); err != nil {
-		log.Printf("[auto] default binding failed: %v", err)
+		log.Printf("[auto] failed to apply default bindings: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")

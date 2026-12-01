@@ -21,6 +21,17 @@ function isSystemSeeded(agent: { key: string; builtin?: boolean }): boolean {
   return !!agent.builtin || SYSTEM_SEEDED_AGENT_KEYS.has(agent.key);
 }
 
+// The reporter agent is seeded by the system but editable in the UI (seedReporterAgent in
+// server/orchestration.go), so it is translated only while the DB value is still the original seed text.
+// Values the user edited are shown as-is.
+const EDITABLE_SEEDS: Record<string, { name: string; description: string }> = {
+  reporter: {
+    name: "보고서 작성",
+    description:
+      "취약점 상세 보고서 작성: 취약점을 발견하면 자동으로 트리거되어, 증거와 실행 과정을 조회한 뒤 Markdown 보고서를 작성해 해당 취약점에 기록합니다.",
+  },
+};
+
 // useAgentLabels is a bundle of helpers that return the names, descriptions and prompt variable labels of built-in agents
 // in the current language. Every display point goes through these helpers to get labels.
 export function useAgentLabels() {
@@ -31,14 +42,16 @@ export function useAgentLabels() {
   return useMemo(() => {
     // name returns the translated name for a built-in agent, otherwise the DB name (agent.name).
     const name = (agent: { key: string; name: string; builtin?: boolean }): string => {
-      if (isSystemSeeded(agent) && t.has(`${agent.key}.name`)) return t(`${agent.key}.name`);
+      const translatable = isSystemSeeded(agent) || EDITABLE_SEEDS[agent.key]?.name === agent.name;
+      if (translatable && t.has(`${agent.key}.name`)) return t(`${agent.key}.name`);
       return agent.name;
     };
 
     // description returns the translated description for a built-in agent, otherwise the DB description (empty string if none).
     // The fallback text for an empty description is attached by the caller as before.
     const description = (agent: { key: string; description?: string; builtin?: boolean }): string => {
-      if (isSystemSeeded(agent) && t.has(`${agent.key}.description`)) return t(`${agent.key}.description`);
+      const translatable = isSystemSeeded(agent) || EDITABLE_SEEDS[agent.key]?.description === agent.description;
+      if (translatable && t.has(`${agent.key}.description`)) return t(`${agent.key}.description`);
       return agent.description ?? "";
     };
 
